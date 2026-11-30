@@ -9,6 +9,7 @@
  */
 
 #include "i2c_slave_gemini.h"
+#include "watchdog.h"
 #include <string.h>
 
 #include "app.h"
@@ -75,24 +76,79 @@ static void lpi2c_slave_callback(LPI2C_Type *base, lpi2c_slave_transfer_t *xfer,
             break;
 
         /* Fin de transaction (Stop) ou condition de Restart (Repeated Start) */
+//        case kLPI2C_SlaveCompletionEvent:
+//        case kLPI2C_SlaveRepeatedStartEvent:
+//            if (is_receiving && (xfer->transferredCount > 0))
+//            {
+//                /* Le premier octet reçu est toujours l'index du registre visé */
+//                current_reg_index = rx_buf[0];
+//                if (current_reg_index > REG_MAX_IDX) {
+//                    current_reg_index = 0;
+//                }
+//
+//                /* Traitement des octets de données suivants (s'il y en a) */
+//                for (size_t i = 1; i < xfer->transferredCount; i++)
+//                {
+//                    uint8_t val = rx_buf[i];
+//
+//                    /* Seuls les registres RW sont modifiables par le maître */
+//                    if (is_rw_register(current_reg_index))
+//                    {
+//                        if (i2c_regs[current_reg_index] != val)
+//                        {
+//                            i2c_regs[current_reg_index] = val;
+//                            APP_SystemData.evtI2CDataChanged = true;
+//                        }
+//                    }
+//
+//                    /* Incrémentation auto avec bouclage au-delà du registre CR (0x12) */
+//                    current_reg_index++;
+//                    if (current_reg_index > REG_MAX_IDX) {
+//                        current_reg_index = 0;
+//                    }
+//                }
+//            }
+//            is_receiving = false;
+//            xfer->data = NULL;
+//            xfer->dataSize = 0;
+//            break;
+//
+//        default:
+//            break;
+
         case kLPI2C_SlaveCompletionEvent:
         case kLPI2C_SlaveRepeatedStartEvent:
+
             if (is_receiving && (xfer->transferredCount > 0))
             {
-                /* Le premier octet reçu est toujours l'index du registre visé */
+                bool motorCommandReceived = false;
+
+                /* The first received byte is the register address */
                 current_reg_index = rx_buf[0];
-                if (current_reg_index > REG_MAX_IDX) {
+
+                if (current_reg_index > REG_MAX_IDX)
+                {
                     current_reg_index = 0;
                 }
 
-                /* Traitement des octets de données suivants (s'il y en a) */
+                /* Process received data bytes */
                 for (size_t i = 1; i < xfer->transferredCount; i++)
                 {
                     uint8_t val = rx_buf[i];
 
-                    /* Seuls les registres RW sont modifiables par le maître */
+                    /* Only RW registers can be modified */
                     if (is_rw_register(current_reg_index))
                     {
+                        /*
+                         * Detect motor command reception,
+                         * even if the received value is unchanged.
+                         */
+                        if (current_reg_index >= REG_MOT1 &&
+                            current_reg_index <= REG_DIR)
+                        {
+                            motorCommandReceived = true;
+                        }
+
                         if (i2c_regs[current_reg_index] != val)
                         {
                             i2c_regs[current_reg_index] = val;
@@ -100,20 +156,38 @@ static void lpi2c_slave_callback(LPI2C_Type *base, lpi2c_slave_transfer_t *xfer,
                         }
                     }
 
-                    /* Incrémentation auto avec bouclage au-delà du registre CR (0x12) */
+                    /* Increment register index */
                     current_reg_index++;
-                    if (current_reg_index > REG_MAX_IDX) {
+
+                    if (current_reg_index > REG_MAX_IDX)
+                    {
                         current_reg_index = 0;
                     }
                 }
+
+                /*
+                 * Synchronize watchdog activation with motor control.
+                 */
+                if (i2c_regs[REG_CR] & APP_CR_MOTOR_CONTROL_ENABLE)
+                {
+                    Watchdog_SetEnabled(true);
+
+                    if (motorCommandReceived)
+                    {
+                        Watchdog_Refresh();
+                    }
+                }
+                else
+                {
+                    Watchdog_SetEnabled(false);
+                }
             }
+
             is_receiving = false;
             xfer->data = NULL;
             xfer->dataSize = 0;
             break;
 
-        default:
-            break;
     }
 }
 

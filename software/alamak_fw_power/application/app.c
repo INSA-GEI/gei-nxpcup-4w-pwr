@@ -15,8 +15,11 @@
 #include "app.h"
 #include "app_functions.h"
 #include "i2c_slave_gemini.h"
+#include "watchdog.h"
 
 #include "configuration.h"
+
+static bool watchdogFaultHandled = false;
 
 volatile APP_SystemData_t APP_SystemData = {
 		.state = APP_STATE_STARTUP,
@@ -74,6 +77,7 @@ void APP_Init(void)
 	}
 #endif // !DEBUG_NO_VBAT_MESURE_AT_STARTUP
 
+	Watchdog_Init();
 	// Initialize I2C slave interface
 	I2C_Slave_Init();
 
@@ -91,8 +95,6 @@ void APP_Init(void)
  */
 void APP_Run(void)
 {
-	PRINTF("Rock'n'Roll, baby\r\n");
-	PRINTF("\r\n");
 
 	/*
 	 * Main application loop
@@ -108,6 +110,28 @@ void APP_Run(void)
 	 */
 	while (1)
 	{
+		        /* Check communication watchdog */
+        if (Watchdog_Check())
+        {
+            if (!watchdogFaultHandled)
+            {
+                watchdogFaultHandled = true;
+                PRINTF("WATCHDOG FAULT: I2C motor command timeout\r\n");
+
+                APP_SystemData.pwmMot1 = 0;
+                APP_SystemData.pwmMot2 = 0;
+                I2C_Slave_SetReg(REG_MOT1, 0);
+                I2C_Slave_SetReg(REG_MOT2, 0);
+                APP_SetMotorsAndDirection(0, 0, 0);
+
+                APP_SystemData.state = APP_STATE_ERROR;
+            }
+        }
+        else
+        {
+            /* R�armement d�s que la communication est de nouveau saine */
+            watchdogFaultHandled = false;
+        }
 		// Handle 1-millisecond periodic task
 		if (APP_SystemData.evtTimer1ms)
 		{
@@ -151,6 +175,7 @@ void APP_Run(void)
 			CR_reg = CR_reg | APP_CR_SHUTDOWN_REQUEST;
 			APP_ShutdownEventCallback();
 		}
+
 	}
 }
 
@@ -169,10 +194,22 @@ void APP_I2CDataChangedEventCallback(void)
 	/**************************************  
 	 * Process Control Register (CR) bits *
 	 **************************************/
-	if (CR_reg & APP_CR_MOTOR_CONTROL_ENABLE) {
-		APP_SystemData.motorcontrolEnabled = true;
-	} else {
-		APP_SystemData.motorcontrolEnabled = false;
+//	if (CR_reg & APP_CR_MOTOR_CONTROL_ENABLE) {
+//		APP_SystemData.motorcontrolEnabled = true;
+//	} else {
+//		APP_SystemData.motorcontrolEnabled = false;
+//	}
+	if (CR_reg & APP_CR_MOTOR_CONTROL_ENABLE)
+	{
+	    APP_SystemData.motorcontrolEnabled = true;
+	}
+	else
+	{
+	    APP_SystemData.motorcontrolEnabled = false;
+
+	    Watchdog_SetEnabled(false);
+
+	    watchdogFaultHandled = false;
 	}
 
 	if (CR_reg & APP_CR_SHUTDOWN_REQUEST) {
@@ -199,7 +236,23 @@ void APP_I2CDataChangedEventCallback(void)
 	APP_SetMotorPWM(APP_MOTOR_2, APP_SystemData.pwmMot2);
 	APP_SetDirectionPWM(APP_SystemData.pwmServo);*/
 
-	APP_SetMotorsAndDirection(APP_SystemData.pwmMot1, APP_SystemData.pwmMot2, APP_SystemData.pwmServo);
+	//APP_SetMotorsAndDirection(APP_SystemData.pwmMot1, APP_SystemData.pwmMot2, APP_SystemData.pwmServo);
+	if (Watchdog_IsFault())
+	{
+		APP_SetMotorsAndDirection(0, 0, 0);
+	}
+	else if (APP_SystemData.motorcontrolEnabled)
+	{
+		APP_SetMotorsAndDirection(
+			APP_SystemData.pwmMot1,
+			APP_SystemData.pwmMot2,
+			APP_SystemData.pwmServo
+		);
+	}
+	else
+	{
+		APP_SetMotorsAndDirection(0, 0, APP_SystemData.pwmServo);
+	}
 }
 
 /**
@@ -371,6 +424,8 @@ void GPIO1_IRQHandler(void)
  */
 void SysTick_Handler(void)
 {
+	Watchdog_Tick1ms();
+
 #define SYSTICK_PERIOD_1MS 1U
 #define SYSTICK_PERIOD_10MS 10U
 #define SYSTICK_PERIOD_100MS 100U
