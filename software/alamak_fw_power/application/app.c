@@ -80,6 +80,8 @@ void APP_Init(void)
 	// Start the odometer timers
 	CTIMER_StartTimer(CTIMER0_PERIPHERAL);
 	CTIMER_StartTimer(CTIMER1_PERIPHERAL);
+
+	APP_SystemData.state = APP_STATE_RUNNING;
 }
 
 /**
@@ -249,6 +251,7 @@ void APP_10msTimerEventCallback(void)
 
 	if (APP_VbatFilteringIndex >= APP_VBAT_FILTERING_MESURES) {
 		APP_VbatFilteringIndex = 0;
+		localFiltering = 0;
 
 		for (uint8_t i = 0; i < APP_VBAT_FILTERING_MESURES; i++) {
 			localFiltering += APP_VbatFilteringArray[i];
@@ -294,6 +297,7 @@ void APP_100msTimerEventCallback(void)
 	case APP_STATE_CRITICAL_LOW_BATTERY: // blink fast
 		if ((ledCounter/2 % 2) == 0) {
 			GPIO_PinWrite(BOARD_INITPINS_ALERT_LED_GPIO, BOARD_INITPINS_ALERT_LED_PIN, 1U);
+		break;
 		} else {
 			GPIO_PinWrite(BOARD_INITPINS_ALERT_LED_GPIO, BOARD_INITPINS_ALERT_LED_PIN, 0U);
 		}

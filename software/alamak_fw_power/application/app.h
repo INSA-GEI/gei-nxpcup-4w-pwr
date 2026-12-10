@@ -18,7 +18,7 @@ typedef enum {
     APP_STATE_MAX
 } APP_States_t;
 
-#define APP_VBAT_CRITICAL_THRESHOLD 610 // mV
+#define APP_VBAT_CRITICAL_THRESHOLD 600 // mV
 #define APP_VBAT_LOW_THRESHOLD 650 // mV
 
 typedef struct {
