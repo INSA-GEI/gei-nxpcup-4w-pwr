@@ -66,3 +66,11 @@ fp-info-cache
 
 # DrawIO
 *.bkp
+
+# macOS
+.DS_Store
+
+# IDE local settings
+software/alamak_fw_power/.settings/language.settings.xml
+software/alamak_fw_power/.settings/org.eclipse.cdt.core.prefs
+software/alamak_fw_power/alamak_fw_power JLink Debug.launch
